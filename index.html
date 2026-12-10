@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>QR-Link v4.0 — Анонимный E2E P2P-чат и Offline QR-сейф</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #070b14;
+      background-image:
+        radial-gradient(circle at 15% 15%, rgba(79, 70, 229, 0.14), transparent 35%),
+        radial-gradient(circle at 85% 80%, rgba(6, 182, 212, 0.12), transparent 40%);
+      color: #f1f5f9;
+    }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    #qrcode img, #qrcode canvas, #offlineQrBox img, #offlineQrBox canvas {
+      margin: 0 auto;
+      border-radius: 10px;
+      display: block;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(51, 65, 85, 0.65);
+      box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.55);
+    }
+    @keyframes msgSlideIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .msg-animate { animation: msgSlideIn 0.2s ease-out forwards; }
+    .qr-glow {
+      box-shadow: 0 0 35px -5px rgba(56, 189, 248, 0.25), 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+    }
+  </style>
+</head>
+<body class="min-h-[100dvh] flex flex-col selection:bg-indigo-500 selection:text-white pb-[env(safe-area-inset-bottom)]">
+
+  <!-- Header -->
+  <header class="border-b border-slate-800/80 bg-slate-950/75 backdrop-blur-xl sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-blue-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/25 ring-1 ring-white/15">
+          <i data-lucide="qr-code" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-base sm:text-lg tracking-tight text-white flex items-center gap-2">
+            Анонимные чаты QR-Link
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">E2E AES-256 • v4.0</span>
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block">Прямой E2E P2P-обмен и автономный Offline QR-сейф без серверов хранения</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher + Tools -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="bg-slate-900/90 p-1 rounded-xl border border-slate-800 flex items-center gap-1">
+          <button id="tabP2PBtn" onclick="switchAppMode('p2p')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow transition flex items-center gap-1.5">
+            <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+            <span>P2P Чат и Файлы</span>
+          </button>
+          <button id="tabOfflineBtn" onclick="switchAppMode('offline')" class="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition flex items-center gap-1.5">
+            <i data-lucide="wifi-off" class="w-3.5 h-3.5 text-cyan-400"></i>
+            <span>Offline QR-сейф</span>
+          </button>
+        </div>
+
+        <button id="demoModeBtn" onclick="toggleDemoMode()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition flex items-center gap-1.5">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Демо</span>
+        </button>
+        <button onclick="openArchModal()" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-800/90 text-slate-200 border border-slate-700 hover:bg-slate-700 transition flex items-center gap-1.5">
+          <i data-lucide="cpu" class="w-3.5 h-3.5 text-cyan-400"></i>
+          <span>Архитектура</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MODE 1: ONLINE P2P E2E CHAT ==================== -->
+  <main id="p2pWorkspace" class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+
+    <!-- Left Column: Connection & E2E QR Pairing -->
+    <section class="lg:col-span-5 flex flex-col gap-4">
+      <div class="glass-panel rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Статус P2P-сессии</span>
+          <div class="flex items-center gap-2">
+            <div id="statusBadge" class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 transition-all">
+              <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+              <span id="statusText">Генерация ключа...</span>
+            </div>
+            <button id="toggleQrBtn" onclick="toggleQrCollapse()" title="Свернуть/развернуть QR" class="p-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition">
+              <i id="toggleQrIcon" data-lucide="chevron-up" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Pairing Body -->
+        <div id="pairingBody" class="space-y-4 transition-all">
+          <div class="bg-slate-950/75 border border-slate-800/90 rounded-2xl p-4 sm:p-5 flex flex-col items-center text-center relative overflow-hidden">
+            <div class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent"></div>
+
+            <div id="qrcodeWrapper" class="bg-white p-3.5 rounded-2xl qr-glow mb-3 relative">
+              <div id="qrcode" class="w-[184px] h-[184px] flex items-center justify-center text-slate-800 text-xs">
+                Генерация QR...
+              </div>
+            </div>
+
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300 mb-2.5">
+              <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+              <span>Ключ AES-256 зашит в #фрагмент (не уходит на сервер)</span>
+            </div>
+
+            <div class="flex items-center gap-2 w-full max-w-xs">
+              <div class="flex-1 bg-slate-900/90 border border-slate-700/90 rounded-xl px-3 py-2 font-mono text-base font-bold tracking-[0.18em] text-cyan-300 text-center select-all shadow-inner" id="roomCodeDisplay">
+                ------
+              </div>
+              <button onclick="copyShareLink()" title="Скопировать E2E-ссылку с ключом" class="px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition shadow-md shadow-indigo-600/25 flex items-center gap-1.5 active:scale-95">
+                <i data-lucide="link" class="w-4 h-4"></i>
+                <span>Ссылка</span>
+              </button>
+            </div>
+            <span id="copyToast" class="text-[11px] text-emerald-400 mt-1.5 h-4 opacity-0 transition-opacity font-medium">Ссылка с ключом скопирована!</span>
+          </div>
+
+          <div class="pt-3 border-t border-slate-800/80">
+            <label class="block text-xs font-medium text-slate-400 mb-2">Вставить пригласительную ссылку или код:</label>
+            <div class="flex gap-2">
+              <input
+                type="text"
+                id="targetRoomInput"
+                placeholder="Вставьте ссылку #p2p:... или код"
+                class="flex-1 bg-slate-950/90 border border-slate-700 focus:border-cyan-500 focus:outline-none rounded-xl px-3.5 py-2 text-xs font-mono text-white placeholder:text-slate-600 placeholder:font-sans"
+              />
+              <button onclick="connectFromInput()" id="connectBtn" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition flex items-center gap-1.5 shadow-md shadow-indigo-600/20 active:scale-95">
+                <i data-lucide="plug" class="w-4 h-4"></i>
+                <span>Связать</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Bar when QR is collapsed -->
+        <div id="collapsedQrHint" class="hidden py-2 px-3 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-center justify-between text-xs">
+          <span class="text-slate-400">Комната: <strong id="compactRoomCode" class="font-mono text-cyan-300">------</strong> • E2E AES-256</span>
+          <button onclick="toggleQrCollapse()" class="text-indigo-400 hover:text-indigo-300 font-medium">Показать QR</button>
+        </div>
+
+        <!-- Terminate Session -->
+        <div class="mt-4 pt-3.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+          <div class="text-[11px] text-slate-400 flex items-center gap-1.5">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <span>Zero-Knowledge • RAM-Only</span>
+          </div>
+          <button onclick="resetSession()" class="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-medium transition flex items-center gap-1.5 active:scale-95">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span>Сбросить ключи</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Architecture Mini-Guide -->
+      <div class="glass-panel rounded-2xl p-4 text-xs text-slate-400 space-y-2 hidden lg:block">
+        <div class="font-semibold text-slate-200 flex items-center gap-1.5">
+          <i data-lucide="lock" class="w-4 h-4 text-cyan-400"></i>
+          <span>Почему это безопасно и надёжно</span>
+        </div>
+        <ol class="list-decimal list-inside space-y-1 text-slate-400 leading-relaxed">
+          <li>Генерируется случайный ключ <strong class="text-slate-200">AES-256-GCM</strong> в Web Crypto API.</li>
+          <li>Ключ передаётся только в URL-фрагменте <code class="text-cyan-300 bg-slate-900 px-1.5 py-0.5 rounded">#...</code>, недоступном серверам.</li>
+          <li>Прямой канал <strong class="text-slate-200">PeerJS WebRTC SCTP</strong> гарантирует двустороннюю доставку без потерь.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Right Column: Anonymous E2E Chat & File Transfer -->
+    <section class="lg:col-span-7 glass-panel rounded-2xl flex flex-col h-[540px] sm:h-[630px] overflow-hidden relative" id="dropZone">
+      <div id="dragOverlay" class="hidden absolute inset-0 z-20 bg-indigo-950/90 backdrop-blur-md border-2 border-dashed border-cyan-400 rounded-2xl flex flex-col items-center justify-center p-6 text-center pointer-events-none">
+        <div class="w-16 h-16 rounded-2xl bg-cyan-500/20 flex items-center justify-center mb-3">
+          <i data-lucide="upload-cloud" class="w-8 h-8 text-cyan-300"></i>
+        </div>
+        <p class="text-lg font-semibold text-white">Отпустите файл для шифрованной E2E-отправки</p>
+        <p class="text-xs text-cyan-300 mt-1">Файл шифруется ключом AES-256-GCM прямо в оперативной памяти</p>
+      </div>
+
+      <!-- Chat Top Bar + Live Telemetry -->
+      <div class="px-4 sm:px-5 py-3 border-b border-slate-800/80 bg-slate-900/75 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center text-cyan-400">
+            <i data-lucide="messages-square" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h2 class="text-sm font-semibold text-white">Защищённый E2E-канал</h2>
+            <p id="peerSubtitle" class="text-[11px] text-slate-400">Отсканируйте QR-код на втором устройстве...</p>
+          </div>
+        </div>
+
+        <!-- Telemetry Badges -->
+        <div class="flex items-center gap-1.5 text-[11px] font-mono">
+          <span id="telemetryTransport" class="px-2 py-1 rounded-lg bg-slate-800/90 text-slate-300 border border-slate-700/80">
+            Ожидание
+          </span>
+          <span id="telemetryPing" class="hidden px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+            -- мс
+          </span>
+          <span id="telemetryBytes" class="px-2 py-1 rounded-lg bg-slate-800/90 text-cyan-300 border border-slate-700/80">
+            0 Б
+          </span>
+        </div>
+      </div>
+
+      <!-- Messages Feed -->
+      <div id="chatMessages" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+        <div class="flex justify-center">
+          <div class="bg-slate-800/55 border border-slate-700/60 rounded-xl px-4 py-2.5 text-xs text-slate-300 max-w-md text-center leading-relaxed">
+            Комната и криптографический ключ AES-256 созданы в ОЗУ. Наведите камеру телефона на QR-код для мгновенного подключения.
+          </div>
+        </div>
+      </div>
+
+      <!-- Transfer Progress -->
+      <div id="transferProgressBox" class="hidden px-5 py-2.5 bg-slate-900/95 border-t border-slate-800">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span id="transferLabel" class="text-cyan-300 font-medium truncate max-w-[72%]">Шифрование и отправка...</span>
+          <span id="transferPercent" class="font-mono text-slate-200 font-semibold">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="transferBar" class="h-full bg-gradient-to-r from-indigo-500 via-blue-500 to-cyan-400 transition-all duration-150" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Input Area -->
+      <div class="p-3 sm:p-4 bg-slate-900/85 border-t border-slate-800/80">
+        <form id="messageForm" onsubmit="handleSendMessage(event)" class="flex items-center gap-2">
+          <input type="file" id="fileInput" class="hidden" onchange="handleFileSelect(event)" />
+          <button
+            type="button"
+            id="attachBtn"
+            onclick="document.getElementById('fileInput').click()"
+            disabled
+            title="Прикрепить файл или фото"
+            class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 border border-slate-700 transition shrink-0 active:scale-95">
+            <i data-lucide="paperclip" class="w-5 h-5"></i>
+          </button>
+
+          <input
+            type="text"
+            id="messageInput"
+            disabled
+            placeholder="Сначала свяжите устройства по QR..."
+            autocomplete="off"
+            class="flex-1 bg-slate-950/90 border border-slate-700 focus:border-cyan-500 focus:outline-none disabled:opacity-50 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-slate-500"
+          />
+
+          <button
+            type="submit"
+            id="sendBtn"
+            disabled
+            class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium text-sm transition flex items-center gap-1.5 shrink-0 shadow-md shadow-indigo-600/20 active:scale-95">
+            <span class="hidden sm:inline">Отправить</span>
+            <i data-lucide="send" class="w-4 h-4"></i>
+          </button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODE 2: OFFLINE QR-SAFE (AIR-GAPPED) ==================== -->
+  <main id="offlineWorkspace" class="hidden flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <!-- Left: Input & Optional PIN Encryption -->
+    <section class="lg:col-span-7 glass-panel rounded-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+            <i data-lucide="wifi-off" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-white">Автономный Offline QR-сейф</h2>
+            <p class="text-xs text-slate-400">Передача текста без интернета, Wi-Fi и серверов (сжатие LZ + AES-256)</p>
+          </div>
+        </div>
+        <span class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+          0 байт в сеть
+        </span>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+          <span>Текст, пароль, код или заметка для упаковки в QR:</span>
+          <span id="offlineCapacity" class="font-mono text-cyan-300">0 / 1600 байт</span>
+        </div>
+        <textarea
+          id="offlineSourceText"
+          rows="6"
+          oninput="buildOfflineQR()"
+          placeholder="Введите конфиденциальный текст или пароль — QR-код обновится мгновенно прямо в браузере..."
+          class="w-full bg-slate-950/90 border border-slate-700 focus:border-cyan-500 focus:outline-none rounded-xl p-3.5 text-sm text-white placeholder:text-slate-600 leading-relaxed"
+        ></textarea>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1.5">PIN-пароль защиты (необязательно):</label>
+          <input
+            type="password"
+            id="offlinePinInput"
+            oninput="buildOfflineQR()"
+            placeholder="Например: 2026"
+            class="w-full bg-slate-950/90 border border-slate-700 focus:border-cyan-500 focus:outline-none rounded-xl px-3.5 py-2 text-sm font-mono text-white placeholder:text-slate-600 placeholder:font-sans"
+          />
+        </div>
+        <div class="flex items-end">
+          <button onclick="fillOfflineExample()" class="w-full py-2 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition flex items-center justify-center gap-1.5">
+            <i data-lucide="wand-2" class="w-4 h-4 text-cyan-400"></i>
+            <span>Вставить тестовый секрет</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Decoded Banner if opened from an Offline QR -->
+      <div id="offlineDecodedBox" class="hidden bg-emerald-950/50 border border-emerald-500/40 rounded-xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            <span>Данные извлечены из Offline QR-кода!</span>
+          </span>
+          <button onclick="copyOfflineDecoded()" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition">
+            Копировать текст
+          </button>
+        </div>
+        <div id="offlinePinPrompt" class="hidden flex gap-2">
+          <input type="password" id="offlineUnlockPin" placeholder="Введите PIN-пароль для расшифровки" class="flex-1 bg-slate-950 border border-emerald-500/40 rounded-lg px-3 py-1.5 text-xs text-white" />
+          <button onclick="unlockOfflinePayload()" class="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-xs">Открыть</button>
+        </div>
+        <pre id="offlineDecodedText" class="bg-slate-950/90 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-100 whitespace-pre-wrap break-words"></pre>
+      </div>
+    </section>
+
+    <!-- Right: Generated Offline QR -->
+    <section class="lg:col-span-5 glass-panel rounded-2xl p-5 flex flex-col items-center text-center">
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">Автономный оптический носитель</span>
+
+      <div class="bg-white p-4 rounded-2xl qr-glow mb-3.5">
+        <div id="offlineQrBox" class="w-[220px] h-[220px] flex items-center justify-center text-slate-500 text-xs">
+          Введите текст слева для генерации QR
+        </div>
+      </div>
+
+      <p id="offlineStatusLabel" class="text-xs text-slate-400 mb-3">
+        Готов к упаковке данных без подключения к интернету
+      </p>
+
+      <div class="w-full bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-left text-[11px] text-slate-400 space-y-1">
+        <div class="font-semibold text-slate-200">Принцип Air-Gapped передачи:</div>
+        <p>Данные сжимаются в браузере (LZ-String) и шифруются ключом PBKDF2 + AES-GCM (если задан PIN), после чего кодируются в оптический QR-матричный код.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Architecture & Code Modal -->
+  <div id="archModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="cpu" class="w-5 h-5 text-cyan-400"></i>
+          <h3 class="font-bold text-white text-base">Техническая архитектура проекта («Инженеры будущего»)</h3>
+        </div>
+        <button onclick="closeArchModal()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-5 text-sm text-slate-300 leading-relaxed">
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+          <h4 class="font-semibold text-white mb-2">1. Двухрежимная архитектура (Online E2E P2P + Offline Air-Gapped QR)</h4>
+          <ul class="list-disc list-inside space-y-1 text-xs text-slate-400">
+            <li><strong class="text-slate-200">Zero-Knowledge криптография (Web Crypto API):</strong> при создании комнаты генерируется 256-битный ключ <code>AES-GCM</code>. Ключ помещается в URL-фрагмент (<code>#p2p:ID:KEY</code>), который по спецификации RFC 3986 никогда не передаётся на сервер.</li>
+            <li><strong class="text-slate-200">Надёжный P2P-транспорт (WebRTC SCTP):</strong> прямой обмен зашифрованными фреймами между браузерами с гарантией порядка и доставки пакетов без промежуточных баз данных.</li>
+            <li><strong class="text-slate-200">Автономный Offline QR-сейф:</strong> сжатие текста (LZ-String) + опциональное шифрование по PIN (<code>PBKDF2</code> + <code>AES-256-GCM</code>) для передачи секретов при полном отсутствии интернета.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 class="font-semibold text-white mb-2">2. Сквозное шифрование сообщений в браузере (Web Crypto API)</h4>
+          <pre class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-xs font-mono text-cyan-200 overflow-x-auto">const iv = crypto.getRandomValues(new Uint8Array(12));
+const encoded = new TextEncoder().encode(plainText);
+const cipherBuffer = await crypto.subtle.encrypt(
+  { name: 'AES-GCM', iv },
+  sessionCryptoKey,
+  encoded
+);
+// По сети передаётся только случайный вектор IV и зашифрованный массив байт</pre>
+        </div>
+
+        <div>
+          <h4 class="font-semibold text-white mb-2">3. Код сигнального сервера на Node.js (WebSocket)</h4>
+          <pre class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-xs font-mono text-emerald-300 overflow-x-auto">const WebSocket = require('ws');
+const wss = new WebSocket.Server({ port: 8080 });
+const rooms = new Map();
+
+wss.on('connection', (ws) =&gt; {
+  ws.on('message', (msg) =&gt; {
+    const data = JSON.parse(msg);
+    if (data.type === 'join') {
+      if (!rooms.has(data.room)) rooms.set(data.room, []);
+      rooms.get(data.room).push(ws);
+    } else if (rooms.has(data.room)) {
+      rooms.get(data.room).forEach(client =&gt; {
+        if (client !== ws &amp;&amp; client.readyState === WebSocket.OPEN) {
+          client.send(JSON.stringify(data));
+        }
+      });
+    }
+  });
+});</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    const WEBRTC_CHUNK_SIZE = 32768; // 32 KB на зашифрованный чанк
+    let peer = null;
+    let activeConn = null;
+    let myPeerId = '';
+    let roomCode = '';
+    let sessionKey = null;     // CryptoKey AES-256-GCM
+    let sessionKeyB64 = '';    // Экспорт ключа для #fragment
+    let isDemoMode = false;
+    let isQrCollapsed = false;
+    let totalTransferredBytes = 0;
+    let heartbeatTimer = null;
+
+    let incomingFile = {
+      meta: null,
+      chunks: [],
+      receivedBytes: 0
+    };
+
+    // ==================== CRYPTO (WEB CRYPTO API AES-256-GCM) ====================
+    async function generateSessionCryptoKey() {
+      const key = await crypto.subtle.generateKey(
+        { name: 'AES-GCM', length: 256 },
+        true,
+        ['encrypt', 'decrypt']
+      );
+      const raw = await crypto.subtle.exportKey('raw', key);
+      sessionKey = key;
+      sessionKeyB64 = bytesToBase64Url(new Uint8Array(raw));
+    }
+
+    async function importSessionCryptoKey(b64Url) {
+      const raw = base64UrlToBytes(b64Url);
+      sessionKey = await crypto.subtle.importKey(
+        'raw',
+        raw,
+        { name: 'AES-GCM' },
+        false,
+        ['encrypt', 'decrypt']
+      );
+      sessionKeyB64 = b64Url;
+    }
+
+    async function encryptBuffer(arrayBuffer) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encrypted = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        sessionKey,
+        arrayBuffer
+      );
+      return {
+        iv: bytesToBase64Url(iv),
+        data: bytesToBase64Url(new Uint8Array(encrypted))
+      };
+    }
+
+    async function decryptBuffer(ivB64, dataB64) {
+      const iv = base64UrlToBytes(ivB64);
+      const data = base64UrlToBytes(dataB64);
+      return await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv },
+        sessionKey,
+        data
+      );
+    }
+
+    async function encryptText(text) {
+      const bytes = new TextEncoder().encode(text);
+      return await encryptBuffer(bytes.buffer);
+    }
+
+    async function decryptText(ivB64, dataB64) {
+      const buf = await decryptBuffer(ivB64, dataB64);
+      return new TextDecoder().decode(buf);
+    }
+
+    function bytesToBase64Url(bytes) {
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function base64UrlToBytes(b64Url) {
+      let b64 = b64Url.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    // ==================== MODE SWITCHER ====================
+    function switchAppMode(mode) {
+      const p2pEl = document.getElementById('p2pWorkspace');
+      const offEl = document.getElementById('offlineWorkspace');
+      const p2pBtn = document.getElementById('tabP2PBtn');
+      const offBtn = document.getElementById('tabOfflineBtn');
+
+      if (mode === 'offline') {
+        p2pEl.classList.add('hidden');
+        offEl.classList.remove('hidden');
+        offBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow transition flex items-center gap-1.5';
+        p2pBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition flex items-center gap-1.5';
+      } else {
+        offEl.classList.add('hidden');
+        p2pEl.classList.remove('hidden');
+        p2pBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white shadow transition flex items-center gap-1.5';
+        offBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition flex items-center gap-1.5';
+      }
+    }
+
+    // ==================== PEERJS P2P ENGINE ====================
+    function generateRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let res = '';
+      for (let i = 0; i < 6; i++) res += chars.charAt(Math.floor(Math.random() * chars.length));
+      return res;
+    }
+
+    function setStatus(state, text) {
+      const badge = document.getElementById('statusBadge');
+      const dot = document.getElementById('statusDot');
+      document.getElementById('statusText').textContent = text;
+
+      badge.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium border transition-all ';
+      dot.className = 'w-2 h-2 rounded-full ';
+
+      if (state === 'connected') {
+        badge.className += 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35';
+        dot.className += 'bg-emerald-400';
+        enableChatControls(true);
+        if (window.innerWidth < 1024 && !isQrCollapsed) toggleQrCollapse(true);
+      } else if (state === 'waiting') {
+        badge.className += 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
+        dot.className += 'bg-cyan-400 animate-pulse';
+        enableChatControls(false);
+      } else if (state === 'error') {
+        badge.className += 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+        dot.className += 'bg-rose-400';
+        enableChatControls(false);
+      } else {
+        badge.className += 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+        dot.className += 'bg-amber-400 animate-pulse';
+        enableChatControls(false);
+      }
+    }
+
+    function enableChatControls(enabled) {
+      const input = document.getElementById('messageInput');
+      const sendBtn = document.getElementById('sendBtn');
+      const attachBtn = document.getElementById('attachBtn');
+      const subtitle = document.getElementById('peerSubtitle');
+      const transportBadge = document.getElementById('telemetryTransport');
+      const pingBadge = document.getElementById('telemetryPing');
+
+      input.disabled = !enabled;
+      sendBtn.disabled = !enabled;
+      attachBtn.disabled = !enabled;
+
+      if (enabled) {
+        input.placeholder = 'Введите сообщение (шифруется AES-256-GCM)...';
+        pingBadge.classList.remove('hidden');
+        if (isDemoMode) {
+          subtitle.textContent = 'Демо-режим: эмуляция E2E-канала активна';
+          transportBadge.textContent = 'Demo E2E';
+          pingBadge.textContent = '9 мс';
+        } else {
+          subtitle.textContent = 'Прямой канал WebRTC P2P • Сквозное шифрование AES-256';
+          transportBadge.textContent = 'WebRTC E2E';
+        }
+        subtitle.className = 'text-[11px] text-emerald-400';
+      } else {
+        input.placeholder = 'Сначала свяжите устройства по QR...';
+        subtitle.textContent = 'Отсканируйте QR-код на втором устройстве...';
+        subtitle.className = 'text-[11px] text-slate-400';
+        transportBadge.textContent = 'Ожидание';
+        pingBadge.classList.add('hidden');
+      }
+    }
+
+    function getShareUrl() {
+      const baseUrl = window.location.href.split('#')[0].split('?')[0];
+      return `${baseUrl}#p2p:${roomCode}:${sessionKeyB64}`;
+    }
+
+    function renderP2PQRCode() {
+      const qrContainer = document.getElementById('qrcode');
+      qrContainer.innerHTML = '';
+      document.getElementById('roomCodeDisplay').textContent = roomCode;
+      document.getElementById('compactRoomCode').textContent = roomCode;
+
+      new QRCode(qrContainer, {
+        text: getShareUrl(),
+        width: 184,
+        height: 184,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.L
+      });
+    }
+
+    function cleanupPeer() {
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      if (activeConn) {
+        try { activeConn.close(); } catch (e) {}
+        activeConn = null;
+      }
+      if (peer) {
+        try { peer.destroy(); } catch (e) {}
+        peer = null;
+      }
+    }
+
+    async function initP2PApp(targetInvite = null) {
+      cleanupPeer();
+
+      if (targetInvite) {
+        roomCode = targetInvite.room;
+        await importSessionCryptoKey(targetInvite.key);
+        renderP2PQRCode();
+        setStatus('init', `Подключение к ${roomCode}...`);
+
+        peer = new Peer({
+          debug: 0,
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.yandex.ru:3478' },
+              { urls: 'stun:stun.cloudflare.com:3478' },
+              { urls: 'stun:stun.l.google.com:19302' }
+            ]
+          }
+        });
+
+        peer.on('open', () => {
+          const hostPeerId = `qrlink-v4-${roomCode}`;
+          const conn = peer.connect(hostPeerId, { reliable: true, serialization: 'json' });
+          bindDataConnection(conn);
+        });
+
+        peer.on('error', (err) => {
+          setStatus('error', 'Комната не найдена');
+          appendSystemMessage(`Не удалось подключиться (${err.type}). Обновите QR на первом устройстве.`);
+        });
+      } else {
+        roomCode = generateRoomCode();
+        await generateSessionCryptoKey();
+        renderP2PQRCode();
+        setStatus('init', 'Регистрация комнаты...');
+
+        myPeerId = `qrlink-v4-${roomCode}`;
+        peer = new Peer(myPeerId, {
+          debug: 0,
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.yandex.ru:3478' },
+              { urls: 'stun:stun.cloudflare.com:3478' },
+              { urls: 'stun:stun.l.google.com:19302' }
+            ]
+          }
+        });
+
+        peer.on('open', () => {
+          setStatus('waiting', 'Ожидание подключения');
+        });
+
+        peer.on('connection', (conn) => {
+          if (activeConn && activeConn.open) {
+            conn.close();
+            return;
+          }
+          setStatus('init', 'Сопряжение P2P...');
+          bindDataConnection(conn);
+        });
+
+        peer.on('error', (err) => {
+          if (err.type === 'unavailable-id') {
+            initP2PApp(null);
+          } else {
+            setStatus('error', 'Ошибка сети');
+          }
+        });
+      }
+    }
+
+    function bindDataConnection(conn) {
+      activeConn = conn;
+
+      conn.on('open', () => {
+        setStatus('connected', 'Подключено (E2E P2P)');
+        appendSystemMessage('Прямой зашифрованный канал WebRTC P2P (AES-256-GCM) установлен!');
+        startHeartbeat();
+      });
+
+      conn.on('data', async (payload) => {
+        await handleIncomingPacket(payload);
+      });
+
+      conn.on('close', () => {
+        if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+        setStatus('waiting', 'Собеседник отключился');
+        appendSystemMessage('Второе устройство закрыло сессию.');
+      });
+    }
+
+    function startHeartbeat() {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      const ping = () => {
+        if (activeConn && activeConn.open && !isDemoMode) {
+          activeConn.send({ type: 'ping', ts: Date.now() });
+        }
+      };
+      ping();
+      heartbeatTimer = setInterval(ping, 3000);
+    }
+
+    async function handleIncomingPacket(packet) {
+      if (!packet || !packet.type) return;
+
+      if (packet.type === 'ping') {
+        if (activeConn && activeConn.open) activeConn.send({ type: 'pong', ts: packet.ts });
+        return;
+      }
+
+      if (packet.type === 'pong') {
+        const rtt = Math.max(1, Date.now() - packet.ts);
+        document.getElementById('telemetryPing').textContent = `${rtt} мс`;
+        return;
+      }
+
+      if (packet.type === 'ack') {
+        const statusEl = document.getElementById(`status_${packet.msgId}`);
+        if (statusEl) {
+          statusEl.textContent = '✓✓ Доставлено (E2E)';
+          statusEl.className = 'text-cyan-200 font-medium';
+        }
+        return;
+      }
+
+      if (packet.type === 'enc-text') {
+        try {
+          const plain = await decryptText(packet.iv, packet.data);
+          addTransferredBytes(new Blob([plain]).size);
+          appendTextMessage(plain, 'peer');
+          if (activeConn && activeConn.open) activeConn.send({ type: 'ack', msgId: packet.msgId });
+        } catch (e) {
+          appendSystemMessage('Ошибка расшифровки входящего пакета (неверный ключ).');
+        }
+      }
+
+      else if (packet.type === 'enc-file-meta') {
+        try {
+          const metaJson = await decryptText(packet.iv, packet.data);
+          const meta = JSON.parse(metaJson);
+          incomingFile = { meta, chunks: [], receivedBytes: 0 };
+          updateProgress(meta.name, 0);
+        } catch (e) {}
+      }
+
+      else if (packet.type === 'enc-file-chunk') {
+        if (!incomingFile.meta) return;
+        try {
+          const plainBuf = await decryptBuffer(packet.iv, packet.data);
+          incomingFile.chunks.push(plainBuf);
+          incomingFile.receivedBytes += plainBuf.byteLength;
+          addTransferredBytes(plainBuf.byteLength);
+          const pct = Math.min(100, Math.round((incomingFile.receivedBytes / incomingFile.meta.size) * 100));
+          updateProgress(incomingFile.meta.name, pct);
+        } catch (e) {}
+      }
+
+      else if (packet.type === 'enc-file-end') {
+        if (!incomingFile.meta) return;
+        const blob = new Blob(incomingFile.chunks, { type: incomingFile.meta.mime || 'application/octet-stream' });
+        const url = URL.createObjectURL(blob);
+        appendFileMessage(incomingFile.meta.name, incomingFile.meta.size, url, 'peer', incomingFile.meta.mime);
+        hideProgress();
+        incomingFile = { meta: null, chunks: [], receivedBytes: 0 };
+      }
+    }
+
+    async function handleSendMessage(e) {
+      e.preventDefault();
+      const input = document.getElementById('messageInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const msgId = 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      appendTextMessage(text, 'self', msgId);
+      addTransferredBytes(new Blob([text]).size);
+      input.value = '';
+
+      if (isDemoMode) {
+        setTimeout(() => {
+          const st = document.getElementById(`status_${msgId}`);
+          if (st) { st.textContent = '✓✓ Доставлено (E2E)'; st.className = 'text-cyan-200 font-medium'; }
+          appendTextMessage(`Расшифровано на Устройстве Б: «${text}»`, 'peer');
+          addTransferredBytes(new Blob([text]).size);
+        }, 300);
+        return;
+      }
+
+      if (!activeConn || !activeConn.open) {
+        appendSystemMessage('Нет активного P2P-соединения.');
+        return;
+      }
+
+      const encrypted = await encryptText(text);
+      activeConn.send({
+        type: 'enc-text',
+        msgId,
+        iv: encrypted.iv,
+        data: encrypted.data
+      });
+    }
+
+    async function sendFile(file) {
+      if (!file) return;
+      if (!isDemoMode && (!activeConn || !activeConn.open)) {
+        appendSystemMessage('Сначала свяжите устройства по QR.');
+        return;
+      }
+
+      const localUrl = URL.createObjectURL(file);
+      appendFileMessage(file.name, file.size, localUrl, 'self', file.type);
+
+      if (isDemoMode) {
+        updateProgress(file.name, 100);
+        addTransferredBytes(file.size);
+        setTimeout(() => {
+          hideProgress();
+          appendFileMessage(file.name, file.size, localUrl, 'peer', file.type);
+        }, 350);
+        return;
+      }
+
+      const encMeta = await encryptText(JSON.stringify({
+        name: file.name,
+        size: file.size,
+        mime: file.type
+      }));
+      activeConn.send({ type: 'enc-file-meta', iv: encMeta.iv, data: encMeta.data });
+
+      const buffer = await file.arrayBuffer();
+      for (let offset = 0; offset < buffer.byteLength; offset += WEBRTC_CHUNK_SIZE) {
+        const slice = buffer.slice(offset, offset + WEBRTC_CHUNK_SIZE);
+        const encChunk = await encryptBuffer(slice);
+        activeConn.send({ type: 'enc-file-chunk', iv: encChunk.iv, data: encChunk.data });
+        addTransferredBytes(slice.byteLength);
+        const pct = Math.min(100, Math.round(((offset + slice.byteLength) / buffer.byteLength) * 100));
+        updateProgress(file.name, pct);
+        await new Promise(r => setTimeout(r, 10));
+      }
+
+      activeConn.send({ type: 'enc-file-end' });
+      setTimeout(hideProgress, 300);
+    }
+
+    function connectFromInput() {
+      const val = document.getElementById('targetRoomInput').value.trim();
+      const parsed = parseInviteHash(val);
+      if (!parsed) {
+        appendSystemMessage('Вставьте полную ссылку вида ...#p2p:КОД:КЛЮЧ');
+        return;
+      }
+      initP2PApp(parsed);
+    }
+
+    function parseInviteHash(str) {
+      const idx = str.indexOf('#p2p:');
+      if (idx === -1) return null;
+      const parts = str.slice(idx + 5).split(':');
+      if (parts.length < 2 || !parts[0] || !parts[1]) return null;
+      return { room: parts[0].trim().toUpperCase(), key: parts[1].trim() };
+    }
+
+    // ==================== MODE 2: OFFLINE QR-SAFE (LZ-STRING + PIN AES-GCM) ====================
+    let offlineQrInstance = null;
+    let pendingOfflineCipher = null;
+
+    async function derivePinKey(pin, salt) {
+      const baseKey = await crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(pin),
+        'PBKDF2',
+        false,
+        ['deriveKey']
+      );
+      return await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    async function buildOfflineQR() {
+      const text = document.getElementById('offlineSourceText').value;
+      const pin = document.getElementById('offlinePinInput').value.trim();
+      const box = document.getElementById('offlineQrBox');
+      const cap = document.getElementById('offlineCapacity');
+      const status = document.getElementById('offlineStatusLabel');
+
+      if (!text) {
+        box.innerHTML = 'Введите текст слева для генерации QR';
+        cap.textContent = '0 / 1600 байт';
+        status.textContent = 'Готов к упаковке данных без подключения к интернету';
+        return;
+      }
+
+      let payloadFragment = '';
+      if (pin) {
+        const salt = crypto.getRandomValues(new Uint8Array(8));
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await derivePinKey(pin, salt);
+        const enc = await crypto.subtle.encrypt(
+          { name: 'AES-GCM', iv },
+          key,
+          new TextEncoder().encode(text)
+        );
+        payloadFragment = `#off-enc:${bytesToBase64Url(salt)}:${bytesToBase64Url(iv)}:${bytesToBase64Url(new Uint8Array(enc))}`;
+        status.textContent = 'Зашифровано PIN-кодом (PBKDF2 + AES-256-GCM)';
+      } else {
+        const compressed = LZString.compressToEncodedURIComponent(text);
+        payloadFragment = `#off-raw:${compressed}`;
+        status.textContent = 'Сжато алгоритмом LZ-String (готово к сканированию)';
+      }
+
+      const baseUrl = window.location.href.split('#')[0].split('?')[0];
+      const fullUrl = `${baseUrl}${payloadFragment}`;
+      const byteLen = new Blob([fullUrl]).size;
+      cap.textContent = `${byteLen} / 1600 байт`;
+
+      if (byteLen > 1600) {
+        box.innerHTML = '<span class="text-rose-600 font-semibold px-3">Слишком большой объём для одного QR. Сократите текст или используйте P2P-чат.</span>';
+        return;
+      }
+
+      box.innerHTML = '';
+      offlineQrInstance = new QRCode(box, {
+        text: fullUrl,
+        width: 220,
+        height: 220,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.L
+      });
+    }
+
+    function fillOfflineExample() {
+      document.getElementById('offlineSourceText').value =
+        'Проект «Инженеры будущего» • Секретный ключ доступа: ENG-2026-ALPHA. Передано полностью автономно без доступа к сети!';
+      buildOfflineQR();
+    }
+
+    function handleOfflineHash(hash) {
+      switchAppMode('offline');
+      const box = document.getElementById('offlineDecodedBox');
+      const textEl = document.getElementById('offlineDecodedText');
+      const pinPrompt = document.getElementById('offlinePinPrompt');
+      box.classList.remove('hidden');
+
+      if (hash.startsWith('#off-raw:')) {
+        const compressed = hash.slice(9);
+        const restored = LZString.decompressFromEncodedURIComponent(compressed);
+        pinPrompt.classList.add('hidden');
+        textEl.textContent = restored || 'Ошибка распаковки данных.';
+      } else if (hash.startsWith('#off-enc:')) {
+        const parts = hash.slice(9).split(':');
+        pendingOfflineCipher = { salt: parts[0], iv: parts[1], data: parts[2] };
+        pinPrompt.classList.remove('hidden');
+        textEl.textContent = '🔒 Сообщение защищено PIN-паролем. Введите PIN выше для локальной расшифровки.';
+      }
+    }
+
+    async function unlockOfflinePayload() {
+      if (!pendingOfflineCipher) return;
+      const pin = document.getElementById('offlineUnlockPin').value.trim();
+      const textEl = document.getElementById('offlineDecodedText');
+      try {
+        const key = await derivePinKey(pin, base64UrlToBytes(pendingOfflineCipher.salt));
+        const dec = await crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv: base64UrlToBytes(pendingOfflineCipher.iv) },
+          key,
+          base64UrlToBytes(pendingOfflineCipher.data)
+        );
+        textEl.textContent = new TextDecoder().decode(dec);
+        document.getElementById('offlinePinPrompt').classList.add('hidden');
+      } catch (e) {
+        textEl.textContent = '❌ Неверный PIN-пароль.';
+      }
+    }
+
+    function copyOfflineDecoded() {
+      navigator.clipboard.writeText(document.getElementById('offlineDecodedText').textContent);
+    }
+
+    // ==================== UI & HELPERS ====================
+    function toggleQrCollapse(forceCollapse = null) {
+      const body = document.getElementById('pairingBody');
+      const hint = document.getElementById('collapsedQrHint');
+      const icon = document.getElementById('toggleQrIcon');
+      isQrCollapsed = forceCollapse !== null ? forceCollapse : !isQrCollapsed;
+      if (isQrCollapsed) {
+        body.classList.add('hidden');
+        hint.classList.remove('hidden');
+        icon.setAttribute('data-lucide', 'chevron-down');
+      } else {
+        body.classList.remove('hidden');
+        hint.classList.add('hidden');
+        icon.setAttribute('data-lucide', 'chevron-up');
+      }
+      lucide.createIcons();
+    }
+
+    function toggleDemoMode() {
+      isDemoMode = !isDemoMode;
+      const btn = document.getElementById('demoModeBtn');
+      if (isDemoMode) {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition flex items-center gap-1.5';
+        setStatus('connected', 'Демо-режим');
+        appendSystemMessage('Включён демо-режим E2E-шифрования для демонстрации.');
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition flex items-center gap-1.5';
+        resetSession();
+      }
+    }
+
+    function resetSession() {
+      isDemoMode = false;
+      totalTransferredBytes = 0;
+      document.getElementById('telemetryBytes').textContent = '0 Б';
+      document.getElementById('chatMessages').innerHTML = '';
+      document.getElementById('targetRoomInput').value = '';
+      if (isQrCollapsed) toggleQrCollapse(false);
+      window.history.replaceState({}, document.title, window.location.pathname);
+      appendSystemMessage('Ключи AES-256 уничтожены из ОЗУ. Сгенерирована новая сессия.');
+      initP2PApp(null);
+    }
+
+    function copyShareLink() {
+      navigator.clipboard.writeText(getShareUrl());
+      const toast = document.getElementById('copyToast');
+      toast.classList.remove('opacity-0');
+      setTimeout(() => toast.classList.add('opacity-0'), 1800);
+    }
+
+    function copyBubbleText(btn) {
+      navigator.clipboard.writeText(btn.getAttribute('data-text'));
+      const orig = btn.textContent;
+      btn.textContent = 'Готово!';
+      setTimeout(() => (btn.textContent = orig), 1200);
+    }
+
+    function handleFileSelect(e) {
+      const file = e.target.files[0];
+      if (file) sendFile(file);
+      e.target.value = '';
+    }
+
+    function addTransferredBytes(bytes) {
+      totalTransferredBytes += bytes;
+      document.getElementById('telemetryBytes').textContent = formatBytes(totalTransferredBytes);
+    }
+
+    function appendSystemMessage(text) {
+      const feed = document.getElementById('chatMessages');
+      const div = document.createElement('div');
+      div.className = 'flex justify-center msg-animate';
+      div.innerHTML = `<div class="bg-slate-800/55 border border-slate-700/60 rounded-xl px-3.5 py-1.5 text-[11px] text-slate-300 text-center">${escapeHtml(text)}</div>`;
+      feed.appendChild(div);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendTextMessage(text, sender, msgId = null) {
+      const feed = document.getElementById('chatMessages');
+      const isSelf = sender === 'self';
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      const wrapper = document.createElement('div');
+      wrapper.className = `flex flex-col msg-animate ${isSelf ? 'items-end' : 'items-start'}`;
+
+      const bubble = document.createElement('div');
+      bubble.className = `max-w-[82%] rounded-2xl px-4 py-2.5 text-sm shadow-lg relative ${
+        isSelf
+          ? 'bg-gradient-to-br from-indigo-600 to-blue-600 text-white rounded-br-sm'
+          : 'bg-slate-800/95 text-slate-100 border border-slate-700/90 rounded-bl-sm'
+      }`;
+
+      const deliveryHtml = isSelf && msgId
+        ? `<span id="status_${msgId}" class="text-indigo-200/80">✓ Отправка...</span>`
+        : '';
+
+      bubble.innerHTML = `
+        <div class="whitespace-pre-wrap break-words leading-relaxed">${escapeHtml(text)}</div>
+        <div class="flex items-center justify-end gap-2 mt-1.5 text-[10px] ${isSelf ? 'text-indigo-200' : 'text-slate-400'}">
+          <span>${isSelf ? 'Вы' : 'Устройство Б'} • ${time}</span>
+          ${deliveryHtml}
+          <button onclick="copyBubbleText(this)" data-text="${escapeAttr(text)}" class="hover:text-white underline">Копировать</button>
+        </div>
+      `;
+
+      wrapper.appendChild(bubble);
+      feed.appendChild(wrapper);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendFileMessage(name, size, downloadUrl, sender, mime = '') {
+      const feed = document.getElementById('chatMessages');
+      const isSelf = sender === 'self';
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const isImage = (mime && mime.startsWith('image/')) || /\.(png|jpe?g|gif|webp)$/i.test(name);
+
+      const wrapper = document.createElement('div');
+      wrapper.className = `flex flex-col msg-animate ${isSelf ? 'items-end' : 'items-start'}`;
+
+      const card = document.createElement('div');
+      card.className = `max-w-[85%] rounded-2xl p-3 border shadow-lg flex flex-col gap-2.5 ${
+        isSelf
+          ? 'bg-indigo-950/85 border-indigo-500/40 text-white rounded-br-sm'
+          : 'bg-slate-800/95 border-slate-700 text-slate-100 rounded-bl-sm'
+      }`;
+
+      const previewHtml = isImage
+        ? `<div class="rounded-xl overflow-hidden border border-white/10 bg-slate-950/50 max-h-56 flex items-center justify-center">
+             <img src="${downloadUrl}" alt="${escapeAttr(name)}" class="max-h-56 w-auto object-contain" />
+           </div>`
+        : '';
+
+      card.innerHTML = `
+        ${previewHtml}
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-300 shrink-0">
+            <i data-lucide="${isImage ? 'image' : 'file-text'}" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs sm:text-sm font-medium truncate" title="${escapeAttr(name)}">${escapeHtml(name)}</div>
+            <div class="text-[11px] text-slate-400">${formatBytes(size)} • ${time}</div>
+          </div>
+          <a href="${downloadUrl}" download="${escapeAttr(name)}" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs transition shrink-0">
+            Скачать
+          </a>
+        </div>
+      `;
+
+      wrapper.appendChild(card);
+      feed.appendChild(wrapper);
+      lucide.createIcons();
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function updateProgress(fileName, percent) {
+      const box = document.getElementById('transferProgressBox');
+      box.classList.remove('hidden');
+      document.getElementById('transferLabel').textContent = fileName;
+      document.getElementById('transferPercent').textContent = `${percent}%`;
+      document.getElementById('transferBar').style.width = `${percent}%`;
+    }
+
+    function hideProgress() {
+      document.getElementById('transferProgressBox').classList.add('hidden');
+    }
+
+    const dropZone = document.getElementById('dropZone');
+    const dragOverlay = document.getElementById('dragOverlay');
+    let dragCounter = 0;
+
+    dropZone.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      dragOverlay.classList.remove('hidden');
+    });
+    dropZone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter === 0) dragOverlay.classList.add('hidden');
+    });
+    dropZone.addEventListener('dragover', (e) => e.preventDefault());
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dragOverlay.classList.add('hidden');
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) sendFile(e.dataTransfer.files[0]);
+    });
+
+    function openArchModal() { document.getElementById('archModal').classList.remove('hidden'); }
+    function closeArchModal() { document.getElementById('archModal').classList.add('hidden'); }
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 Б';
+      const k = 1024;
+      const sizes = ['Б', 'КБ', 'МБ', 'ГБ'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    function escapeAttr(str) {
+      return str.replace(/"/g, '&quot;');
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const hash = window.location.hash || '';
+      if (hash.startsWith('#off-raw:') || hash.startsWith('#off-enc:')) {
+        handleOfflineHash(hash);
+        initP2PApp(null);
+      } else {
+        const invite = parseInviteHash(hash);
+        initP2PApp(invite);
+      }
+    });
+  </script>
+</body>
+</html>
